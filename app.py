@@ -8,7 +8,7 @@ import os
 import sys
 import threading
 import streamlit as st
-from PIL import Image, ImageTk
+from PIL import Image
 import numpy as np
 import torch
 import cv2

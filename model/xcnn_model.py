@@ -171,8 +171,12 @@ def load_model(checkpoint_path: str, image_type: str = "general") -> XCNNModel:
     Load a saved XCNN model from a .pth checkpoint.
     Auto-detects number of classes from the saved file.
     """
-    # Load the saved weights first
-    state = torch.load(checkpoint_path, map_location="cpu")
+    # Load either a raw state_dict or a training checkpoint.
+    checkpoint = torch.load(checkpoint_path, map_location="cpu")
+    if isinstance(checkpoint, dict) and "model_state" in checkpoint:
+        state = checkpoint["model_state"]
+    else:
+        state = checkpoint
 
     # Auto-detect num_classes from the last layer shape
     num_classes = state["classifier.4.weight"].shape[0]

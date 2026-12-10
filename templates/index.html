@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>XCNN Medical Diagnosis</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div>
+        <p class="eyebrow">Explainable AI</p>
+        <h1>XCNN Medical Diagnosis</h1>
+      </div>
+      <span class="status">{{ 'MODEL LOADED' if not result or not result.get('demo_mode') else 'DEMO MODE' }}</span>
+    </header>
+
+    <section class="workspace">
+      <aside>
+        <form method="post" enctype="multipart/form-data">
+          <label for="image_type">Image type</label>
+          <select id="image_type" name="image_type">
+            {% for type_name in disease_classes %}
+              <option value="{{ type_name }}" {% if image_type == type_name %}selected{% endif %}>{{ type_name|title }}</option>
+            {% endfor %}
+          </select>
+
+          <label for="image">Medical image</label>
+          <input id="image" name="image" type="file" accept="image/png,image/jpeg,image/bmp,image/tiff" required>
+
+          <button type="submit">Run diagnosis</button>
+        </form>
+
+        <p class="notice">Educational demonstration only. Not for clinical diagnosis.</p>
+      </aside>
+
+      <div class="results">
+        {% if result and result.error %}
+          <div class="error">{{ result.error }}</div>
+        {% elif result %}
+          <section class="summary">
+            <div>
+              <span>Predicted class</span>
+              <strong>{{ result.predicted_class }}</strong>
+              <p>{{ result.confidence | round(1) }}% confidence</p>
+            </div>
+            <div>
+              <span>Explanation</span>
+              <strong>{{ result.information.summary }}</strong>
+              <p>{{ result.information.details }}</p>
+            </div>
+          </section>
+
+          <section class="images">
+            <figure>
+              <figcaption>Original image</figcaption>
+              <img src="data:image/png;base64,{{ original_image }}" alt="Original medical scan">
+            </figure>
+            <figure>
+              <figcaption>Grad-CAM heatmap</figcaption>
+              <img src="data:image/png;base64,{{ heatmap_image }}" alt="Grad-CAM explanation">
+            </figure>
+          </section>
+
+          <section class="probabilities">
+            <h2>Class probabilities</h2>
+            {% for class_name, probability in result.probability_items %}
+              <div class="probability-row">
+                <span>{{ class_name }}</span>
+                <div class="bar"><i style="width: {{ probability }}%"></i></div>
+                <b>{{ probability | round(1) }}%</b>
+              </div>
+            {% endfor %}
+          </section>
+        {% else %}
+          <div class="empty">Upload a medical image to begin.</div>
+        {% endif %}
+      </div>
+    </section>
+  </main>
+</body>
+</html>

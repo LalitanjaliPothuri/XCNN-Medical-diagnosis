@@ -18,8 +18,8 @@ import sys
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from model.xcnn_model import XCNNModel
-from utils.preprocess import preprocess_image
-from utils.gradcam import GradCAM, save_gradcam_result
+from utils.preprocess import preprocess_for_inference
+from utils.gradcam import generate_heatmap
 
 
 def load_trained_model(model_path, device):
@@ -27,18 +27,28 @@ def load_trained_model(model_path, device):
     if not os.path.exists(model_path):
         raise FileNotFoundError(f"Model not found: {model_path}\nTrain the model first with train.py")
 
-    checkpoint   = torch.load(model_path, map_location=device)
-    num_classes  = checkpoint["num_classes"]
-    class_names  = checkpoint["class_names"]
+    checkpoint = torch.load(model_path, map_location=device)
+
+    if isinstance(checkpoint, dict) and "model_state" in checkpoint:
+        num_classes = checkpoint["num_classes"]
+        class_names = checkpoint["class_names"]
+        state_dict = checkpoint["model_state"]
+        val_acc = checkpoint.get("val_acc")
+    else:
+        state_dict = checkpoint
+        num_classes = state_dict["classifier.4.weight"].shape[0]
+        class_names = [str(i) for i in range(num_classes)]
+        val_acc = None
 
     model = XCNNModel(num_classes=num_classes)
-    model.load_state_dict(checkpoint["model_state"])
+    model.register_gradcam_hooks()
+    model.load_state_dict(state_dict)
     model = model.to(device)
     model.eval()
 
     print(f"✓ Model loaded  : {model_path}")
     print(f"✓ Classes       : {class_names}")
-    print(f"✓ Best Val Acc  : {checkpoint.get('val_acc', 'N/A'):.2f}%")
+    print(f"✓ Best Val Acc  : {val_acc if val_acc is not None else 'N/A'}")
     return model, class_names
 
 
@@ -64,7 +74,7 @@ def diagnose(image_path, model_path="model/xcnn_trained.pth",
     model, class_names = load_trained_model(model_path, device)
 
     # ── Preprocess image ──────────────────────
-    image_tensor, original_np = preprocess_image(image_path)
+    image_tensor, original_np = preprocess_for_inference(image_path)
     image_tensor = image_tensor.to(device)
 
     # ── Run prediction ────────────────────────
@@ -89,25 +99,19 @@ def diagnose(image_path, model_path="model/xcnn_trained.pth",
         print(f"    {class_names[idx]:20s} {prob*100:5.1f}% {bar}")
 
     # ── Generate Grad-CAM heatmap ─────────────
-    print(f"\n  Generating Grad-CAM explanation...")
+    print("\n  Generating Grad-CAM explanation...")
 
-    # Point Grad-CAM at DenseNet's last convolutional block
-    target_layer = model.densenet_features[-1]
-    grad_cam     = GradCAM(model, target_layer)
-
-    heatmap, overlay, cam_confidence, cam_class = grad_cam.generate(
-        image_tensor, original_np, class_idx=predicted_idx
+    tensor_grad = image_tensor.clone().requires_grad_(True)
+    heatmap, overlay = generate_heatmap(
+        model,
+        tensor_grad,
+        original_np,
+        target_class=predicted_idx,
     )
 
     # ── Save result image ─────────────────────
-    save_gradcam_result(
-        original_np=original_np,
-        heatmap=heatmap,
-        overlay=overlay,
-        save_path=output_path,
-        predicted_label=predicted_label,
-        confidence=confidence
-    )
+    import cv2
+    cv2.imwrite(output_path, cv2.cvtColor(overlay, cv2.COLOR_RGB2BGR))
 
     print(f"\n{'='*50}")
     print(f"  Done! Open '{output_path}' to see the heatmap.")

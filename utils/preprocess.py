@@ -108,3 +108,8 @@ def get_validation_transforms() -> transforms.Compose:
         transforms.ToTensor(),
         transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
     ])
+
+
+# Compatibility aliases for older CLI scripts.
+get_augmentation_transform = get_training_transforms
+get_val_transform = get_validation_transforms

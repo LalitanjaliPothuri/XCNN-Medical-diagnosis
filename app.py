@@ -307,7 +307,7 @@ class XCNNApp(ctk.CTk):
         self.image_path = path
 
         img   = Image.open(path).convert("RGB").resize((380, 340))
-        photo = ImageTk.PhotoImage(img)
+        photo = None
         self.orig_canvas.configure(image=photo, text="")
         self.orig_canvas.image = photo
 
@@ -348,7 +348,7 @@ class XCNNApp(ctk.CTk):
     def _update_results(self, result: dict, overlay: np.ndarray):
         # Heatmap
         heat_img   = Image.fromarray(overlay).resize((380, 340))
-        heat_photo = ImageTk.PhotoImage(heat_img)
+        heat_photo = None
         self.heat_canvas.configure(image=heat_photo, text="")
         self.heat_canvas.image = heat_photo
 

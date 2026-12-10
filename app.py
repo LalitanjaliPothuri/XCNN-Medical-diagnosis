@@ -7,13 +7,16 @@ Run: python app.py
 import os
 import sys
 import threading
-import tkinter as tk
-from tkinter import filedialog, messagebox
-import customtkinter as ctk
+import streamlit as st
 from PIL import Image, ImageTk
 import numpy as np
 import torch
 import cv2
+
+# Server-safe placeholder: the desktop CustomTkinter class is not instantiated
+# in the Streamlit entry point, but this keeps module-level class definitions valid.
+from types import SimpleNamespace
+ctk = SimpleNamespace(CTk=object)
 
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,9 +28,6 @@ from utils.gradcam import generate_heatmap, run_inference
 
 
 # ── App Theme ──────────────────────────────────────────────────────────────
-ctk.set_appearance_mode("dark")
-ctk.set_default_color_theme("blue")
-
 BG_COLOR     = "#0d1117"
 PANEL_COLOR  = "#161b22"
 ACCENT       = "#58a6ff"
@@ -395,7 +395,61 @@ class XCNNApp(ctk.CTk):
         self.diagnose_btn.configure(state="normal", text="RUN DIAGNOSIS")
 
 
-# ── Entry point ────────────────────────────────────────────────────────────
+# ── Streamlit entry point ─────────────────────────────────────────────────
 if __name__ == "__main__":
-    app = XCNNApp()
-    app.mainloop()
+    st.set_page_config(page_title="XCNN Medical Diagnosis", layout="wide")
+    st.title("XCNN Medical Diagnosis")
+    st.caption("Explainable AI for chest X-ray, brain MRI, and skin lesion images")
+
+    image_type = st.selectbox("Image type", ["chest", "brain", "skin", "general"])
+    uploaded = st.file_uploader(
+        "Upload a medical image",
+        type=["jpg", "jpeg", "png", "bmp", "tiff"],
+    )
+
+    if uploaded:
+        image = Image.open(uploaded).convert("RGB")
+        os.makedirs("uploads", exist_ok=True)
+        temp_path = os.path.join("uploads", uploaded.name)
+        image.save(temp_path)
+
+        left, right = st.columns(2)
+        left.image(image, caption="Original image", use_container_width=True)
+
+        if st.button("Run diagnosis", type="primary"):
+            try:
+                tensor, original_array = preprocess_for_inference(temp_path)
+                model = build_model(image_type)
+                model.eval()
+                classes = DISEASE_CLASSES[image_type]
+
+                result = run_inference(model, tensor, classes)
+                _, overlay = generate_heatmap(
+                    model,
+                    tensor.clone(),
+                    original_array,
+                    target_class=result["predicted_index"],
+                )
+
+                right.image(overlay, caption="Grad-CAM heatmap", use_container_width=True)
+                st.success(f"Predicted class: {result['predicted_class']}")
+                st.write(f"Confidence: {result['confidence']:.1f}%")
+
+                info = get_disease_info(result["predicted_class"])
+                st.subheader("About this condition")
+                st.write(info["summary"])
+                st.write(info["details"])
+
+                st.subheader("Class probabilities")
+                st.bar_chart({
+                    name: probability
+                    for name, probability in sorted(
+                        result["probabilities"].items(),
+                        key=lambda item: item[1],
+                        reverse=True,
+                    )
+                })
+            except Exception as error:
+                st.error(f"Inference Error: {error}")
+
+    st.warning("Educational and research use only. Not for clinical diagnosis.")

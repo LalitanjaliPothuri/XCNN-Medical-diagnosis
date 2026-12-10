@@ -396,10 +396,21 @@ class XCNNApp(ctk.CTk):
 
 
 # ── Streamlit entry point ─────────────────────────────────────────────────
+@st.cache_resource
+def get_web_model(image_type: str):
+    model_path = os.getenv("MODEL_PATH", "")
+    if model_path and os.path.exists(model_path):
+        return load_model(model_path, image_type), True
+    return build_model(image_type).eval(), False
+
+
 if __name__ == "__main__":
     st.set_page_config(page_title="XCNN Medical Diagnosis", layout="wide")
     st.title("XCNN Medical Diagnosis")
     st.caption("Explainable AI for chest X-ray, brain MRI, and skin lesion images")
+
+    if "diagnosis_result" not in st.session_state:
+        st.session_state.diagnosis_result = None
 
     image_type = st.selectbox("Image type", ["chest", "brain", "skin", "general"])
     uploaded = st.file_uploader(
@@ -418,38 +429,61 @@ if __name__ == "__main__":
 
         if st.button("Run diagnosis", type="primary"):
             try:
-                tensor, original_array = preprocess_for_inference(temp_path)
-                model = build_model(image_type)
-                model.eval()
-                classes = DISEASE_CLASSES[image_type]
-
-                result = run_inference(model, tensor, classes)
-                _, overlay = generate_heatmap(
-                    model,
-                    tensor.clone(),
-                    original_array,
-                    target_class=result["predicted_index"],
-                )
-
-                right.image(overlay, caption="Grad-CAM heatmap", use_container_width=True)
-                st.success(f"Predicted class: {result['predicted_class']}")
-                st.write(f"Confidence: {result['confidence']:.1f}%")
-
-                info = get_disease_info(result["predicted_class"])
-                st.subheader("About this condition")
-                st.write(info["summary"])
-                st.write(info["details"])
-
-                st.subheader("Class probabilities")
-                st.bar_chart({
-                    name: probability
-                    for name, probability in sorted(
-                        result["probabilities"].items(),
-                        key=lambda item: item[1],
-                        reverse=True,
+                with st.spinner("Running XCNN inference and generating Grad-CAM..."):
+                    tensor, original_array = preprocess_for_inference(temp_path)
+                    model, weights_loaded = get_web_model(image_type)
+                    result = run_inference(
+                        model,
+                        tensor,
+                        DISEASE_CLASSES[image_type],
                     )
-                })
+                    _, overlay = generate_heatmap(
+                        model,
+                        tensor.clone(),
+                        original_array,
+                        target_class=result["predicted_index"],
+                    )
+
+                st.session_state.diagnosis_result = {
+                    "result": result,
+                    "overlay": overlay,
+                    "weights_loaded": weights_loaded,
+                }
             except Exception as error:
+                st.session_state.diagnosis_result = None
                 st.error(f"Inference Error: {error}")
+
+        saved = st.session_state.diagnosis_result
+        if saved:
+            result = saved["result"]
+            overlay = saved["overlay"]
+
+            right.image(
+                overlay,
+                caption="Grad-CAM heatmap",
+                use_container_width=True,
+            )
+            if saved["weights_loaded"]:
+                st.success("Loaded trained model weights")
+            else:
+                st.warning("Demo mode: no trained .pth weights were configured")
+
+            st.success(f"Predicted class: {result['predicted_class']}")
+            st.write(f"Confidence: {result['confidence']:.1f}%")
+
+            info = get_disease_info(result["predicted_class"])
+            st.subheader("About this condition")
+            st.write(info["summary"])
+            st.write(info["details"])
+
+            st.subheader("Class probabilities")
+            st.bar_chart({
+                name: probability
+                for name, probability in sorted(
+                    result["probabilities"].items(),
+                    key=lambda item: item[1],
+                    reverse=True,
+                )
+            })
 
     st.warning("Educational and research use only. Not for clinical diagnosis.")
